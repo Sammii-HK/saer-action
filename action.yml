@@ -1,0 +1,104 @@
+# The free Saer check as a GitHub Action: no account, no secret, no network use by the check itself.
+# It only reads the code. The one thing that can write is the optional pull request comment, which is off unless you ask for it.
+name: Saer check
+description: "Design system linter for pull requests. Fails only on new hardcoded values, token drift and accessibility problems. Free."
+author: Saer
+branding:
+  icon: check-circle
+  color: purple
+
+inputs:
+  path:
+    description: The project folder to check, relative to the repository.
+    default: "."
+  base:
+    description: The branch or commit to compare with. By default the commit the pull request is merged into, which a checkout with fetch-depth 2 holds.
+    default: ""
+  baseline:
+    description: The baseline file, if it is not saer.check-baseline.json in the project folder.
+    default: ""
+  config:
+    description: A settings file other than saer.config.json.
+    default: ""
+  fail-on:
+    description: "The lowest severity that fails: high, medium, low or never. By default medium, or what saer.config.json says."
+    default: ""
+  comment:
+    description: "true keeps one comment on the pull request up to date. The job then needs `pull-requests: write`. Never used for a pull request from a fork."
+    default: "false"
+  report:
+    description: "true keeps the full HTML report of the project with the run, as an artifact. false reads less of a large project, so it is quicker."
+    default: "true"
+  version:
+    description: The version of saer-cli to run.
+    default: latest
+  saer-path:
+    description: A saer command that is already on the runner, to use instead of installing one.
+    default: ""
+  github-token:
+    description: The token for the comment. The job's own token is right for almost everyone.
+    default: ${{ github.token }}
+
+outputs:
+  status:
+    description: passed, failed or could_not_run.
+    value: ${{ steps.check.outputs.status }}
+  exit-code:
+    description: "0 passed, 1 new problems, 2 the check could not run, which is never a pass."
+    value: ${{ steps.check.outputs.exit-code }}
+  new-problems:
+    description: How many new problems fail the check. Empty when it could not run.
+    value: ${{ steps.check.outputs.new-problems }}
+  sarif:
+    description: The path of the SARIF file of this run, for code scanning. Empty when it could not run.
+    value: ${{ steps.check.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - id: setup
+      shell: bash
+      env:
+        SAER_VERSION: ${{ inputs.version }}
+        SAER_PATH: ${{ inputs.saer-path }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"
+    - name: Keep the Saer download between runs
+      if: steps.setup.outputs.version != ''
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ${{ steps.setup.outputs.cache }}
+        key: saer-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.version }}
+    - id: check
+      name: Check for new problems
+      shell: bash
+      env:
+        SAER_VERSION: ${{ steps.setup.outputs.version }}
+        SAER_CACHE: ${{ steps.setup.outputs.cache }}
+        SAER_PATH: ${{ inputs.saer-path }}
+        SAER_PROJECT: ${{ inputs.path }}
+        SAER_BASE: ${{ inputs.base }}
+        SAER_BASELINE: ${{ inputs.baseline }}
+        SAER_CONFIG: ${{ inputs.config }}
+        SAER_FAIL_ON: ${{ inputs.fail-on }}
+        SAER_REPORT: ${{ inputs.report }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+    - name: Keep the full report
+      if: always() && inputs.report == 'true' && steps.check.outputs.report-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      continue-on-error: true
+      with:
+        name: saer-report-${{ github.job }}-${{ strategy.job-index }}
+        path: ${{ steps.check.outputs.report-dir }}
+        overwrite: true
+        if-no-files-found: ignore
+    # A fork's token cannot write, and a comment from one is never tried. This never changes the result of the check.
+    - name: Update the pull request comment
+      if: always() && inputs.comment == 'true' && steps.check.outputs.comment-file != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      shell: bash
+      env:
+        SAER_TOKEN: ${{ inputs.github-token }}
+        SAER_COMMENT_FILE: ${{ steps.check.outputs.comment-file }}
+        SAER_STATUS: ${{ steps.check.outputs.status }}
+        SAER_PULL: ${{ github.event.pull_request.number }}
+      run: node "$GITHUB_ACTION_PATH/comment.cjs"

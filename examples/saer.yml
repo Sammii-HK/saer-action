@@ -1,0 +1,22 @@
+# Example: the free Saer check on every pull request. It needs no account and no secret.
+name: Saer
+on:
+  pull_request:
+permissions:
+  contents: read
+  # pull-requests: write   # needed only for `comment` below
+concurrency:
+  group: saer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the pull request and the commit it is compared with
+          persist-credentials: false
+      - uses: Sammii-HK/saer-action@v1.0.0 # a release tag; a full commit SHA is stricter still
+        # with:
+        #   comment: 'true'   # keep one comment on the pull request up to date
