@@ -20,7 +20,7 @@ jobs:
           mkdir -p shop/src && cd shop && git init -q -b main
           git config user.email test@example.com && git config user.name Test
           echo '{"name":"shop","private":true}' > package.json
-          echo 'export const Old = () => <img src="/a.png" />;' > src/Old.jsx
+          echo 'export const Old = () => <form><label>Name</label><input id="n" /></form>;' > src/Old.jsx
           git add . && git commit -qm start
           echo 'export const Name = () => <label>Name <input /></label>;' > src/Name.jsx
           git add . && git commit -qm clean
@@ -31,7 +31,7 @@ jobs:
           base: HEAD~1
       - name: Add a new problem
         run: |
-          cd shop && echo 'export const New = () => <img src="/b.png" />;' > src/New.jsx
+          cd shop && echo 'export const New = () => <form><label>Reason</label><input id="r" /></form>;' > src/New.jsx
           git add . && git commit -qm problem
       - id: problem
         uses: ./
